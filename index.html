@@ -127,6 +127,13 @@
   .pill.easy { color: var(--easy); border-color: var(--easy); }
   .pill.moderate { color: var(--moderate); border-color: var(--moderate); }
   .pill.difficult { color: var(--difficult); border-color: var(--difficult); }
+  .pill.future { color: var(--ink-soft); border-color: var(--ink-soft); }
+  .genre-block { margin: 4px 0 18px; }
+  .genre-block .lbl { font-size: 14px; color: var(--ink-soft); margin-bottom: 6px; }
+  .genre-block .chips { margin-bottom: 0; }
+  .prompt-genre { color: var(--ink-soft); font-weight: 500; margin-left: 10px; }
+  .btn.learn { color: var(--brass); border-color: var(--brass); margin-left: 6px; }
+  .panel input.wide { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); width: 100%; }
   .empty { padding: 28px; text-align: center; color: var(--ink-soft); }
 
   /* dialog */
@@ -201,7 +208,7 @@
 /* =====================================================================
    CONFIG — the only things you must edit
    ===================================================================== */
-const CLIENT_ID = '217230466759-liifhjugp2jpd13k9ldu4r5lsbnj6cr6.apps.googleusercontent.com';
+const CLIENT_ID = 'PASTE_YOUR_CLIENT_ID_HERE.apps.googleusercontent.com';
 
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';   // only files this app creates
 const SHEET_TITLE = 'Jazz Practice Tracker';                   // name of the spreadsheet created in each user's Drive
@@ -222,7 +229,10 @@ const DEFAULT_FIELDS = [
 const DEFAULT_SETTINGS = { easy: 7, moderate: 3, difficult: 1 };
 
 // Built-in columns of the Items tab (custom fields come after these)
-const CORE = ['ID', 'Category', 'Name', 'Difficulty', 'Last Practiced', 'Times Practiced'];
+const CORE = ['ID', 'Category', 'Name', 'Difficulty', 'Last Practiced', 'Times Practiced', 'Genre', 'Status'];
+
+// Starter genre list. After the first run it lives in the Settings tab and is edited from the Fields page.
+const DEFAULT_GENRES = ['Gypsy jazz', 'Bluegrass', 'Straight-ahead jazz'];
 
 /* =====================================================================
    STATE + SMALL HELPERS
@@ -231,9 +241,15 @@ const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const state = {
   sheetId: null, tabIds: {}, items: [], fields: [], settings: { ...DEFAULT_SETTINGS },
   view: 'practice', filter: 'All', search: '', sort: 'oldest',
-  practice: { category: null, current: null, skipped: new Set(), doneToday: false, busy: false },
+  genres: [...DEFAULT_GENRES], genreFilter: 'All', statusFilter: 'All',
+  practice: makePractice(),
   draft: null,
 };
+function makePractice() {
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem('ptGenres') || '[]'); } catch (_) {}
+  return { category: null, current: null, skipped: new Set(), doneToday: false, busy: false, genres: new Set(saved) };
+}
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -262,6 +278,7 @@ function agoText(s) {
 function colLetter(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
 function normCat(c) { const f = CATEGORIES.find(x => x.toLowerCase() === String(c || '').trim().toLowerCase()); return f || String(c || '').trim(); }
 function normLevel(l) { l = String(l || '').trim().toLowerCase(); return LEVELS.includes(l) ? l : ''; }
+function normStatus(s) { return String(s || '').trim().toLowerCase() === 'future' ? 'future' : 'current'; }
 
 let toastTimer;
 function toast(msg) {
@@ -314,7 +331,7 @@ function signOut() {
   accessToken = null; tokenExpiry = 0;
   localStorage.removeItem('ptSheetId');
   Object.assign(state, { sheetId: null, items: [], fields: [] });
-  state.practice = { category: null, current: null, skipped: new Set(), doneToday: false, busy: false };
+  state.practice = makePractice();
   show('login');
 }
 
@@ -351,16 +368,16 @@ async function createSheet() {
   const mk = title => ({ properties: { title, gridProperties: { frozenRowCount: 1 } } });
   const created = await post(SHEETS, { properties: { title: SHEET_TITLE }, sheets: [mk('Items'), mk('Fields'), mk('Settings')] });
   const samples = [
-    ['Technique', 'Major 7 arpeggios, all 12 keys', 'Start at 80 BPM, eighth notes'],
-    ['Repertoire', 'Autumn Leaves', 'Play the melody and comp the changes'],
-    ['Improvisation', 'ii-V-I lines using guide tones', 'Three choruses, no repeated licks'],
-  ].map(([cat, name, note]) => [newId(), cat, name, '', '', 0, note, '', '', '']);
+    ['Technique', 'Major 7 arpeggios, all 12 keys', 'Start at 80 BPM, eighth notes', 'Straight-ahead jazz', 'Current'],
+    ['Repertoire', 'Autumn Leaves', 'Play the melody and comp the changes', 'Straight-ahead jazz', 'Current'],
+    ['Improvisation', 'ii-V-I lines using guide tones', 'Three choruses, no repeated licks', 'Straight-ahead jazz', 'Future'],
+  ].map(([cat, name, note, genre, status]) => [newId(), cat, name, '', '', 0, genre, status, note, '', '', '']);
   await post(`${SHEETS}/${created.spreadsheetId}/values:batchUpdate`, {
     valueInputOption: 'RAW',
     data: [
       { range: 'Items!A1', values: [headerRow(DEFAULT_FIELDS), ...samples] },
       { range: 'Fields!A1', values: [['id', 'label', 'type', 'options'], ...DEFAULT_FIELDS.map(f => [f.id, f.label, f.type, f.options])] },
-      { range: 'Settings!A1', values: [['key', 'days_between_reviews'], ...Object.entries(DEFAULT_SETTINGS)] },
+      { range: 'Settings!A1', values: [['key', 'value'], ...Object.entries(DEFAULT_SETTINGS), ['genres', DEFAULT_GENRES.join(', ')]] },
     ],
   });
   return created.spreadsheetId;
@@ -382,11 +399,23 @@ async function loadAll() {
   const r = await api(`${SHEETS}/${id}/values:batchGet?ranges=Items&ranges=Fields&ranges=Settings`);
   const [itemsV, fieldsV, setV] = r.valueRanges.map(v => v.values || []);
 
+  // One-time upgrade for sheets created before Genre and Status existed
+  const hdr = itemsV[0] || [];
+  if (hdr.length && hdr[6] !== 'Genre') { await migrateGenreStatus(itemsV); return loadAll(); }
+
   state.fields = fieldsV.slice(1).filter(x => x[0]).map(x => ({
     id: x[0], label: x[1] || x[0], type: x[2] || 'text', options: x[3] || '',
   }));
   const s = { ...DEFAULT_SETTINGS };
-  setV.slice(1).forEach(x => { if (x[0] in s && x[1] !== '' && !isNaN(+x[1])) s[x[0]] = +x[1]; });
+  let genresFound = false;
+  setV.slice(1).forEach(x => {
+    if (x[0] === 'genres') { genresFound = true; state.genres = String(x[1] || '').split(',').map(g => g.trim()).filter(Boolean); }
+    else if (x[0] in s && x[1] !== '' && !isNaN(+x[1])) s[x[0]] = +x[1];
+  });
+  if (!genresFound) {
+    state.genres = [...DEFAULT_GENRES];
+    await post(`${SHEETS}/${id}/values/Settings!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: [['genres', DEFAULT_GENRES.join(', ')]] });
+  }
   state.settings = s;
 
   const fixes = [];
@@ -400,15 +429,27 @@ async function loadAll() {
     state.fields.forEach((f, i) => extra[f.id] = r[CORE.length + i] ?? '');
     state.items.push({
       row, id: rid, category: normCat(r[1]), name: String(r[2]).trim(),
-      difficulty: normLevel(r[3]), last: r[4] || '', times: parseInt(r[5]) || 0, extra,
+      difficulty: normLevel(r[3]), last: r[4] || '', times: parseInt(r[5]) || 0,
+      genre: String(r[6] || '').trim(), status: normStatus(r[7]), extra,
     });
   });
   if (fixes.length) await post(`${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: fixes });
 }
 
+async function migrateGenreStatus(itemsV) {
+  // Insert two columns (Genre, Status) right after "Times Practiced"; existing custom fields shift right with their data.
+  await post(`${SHEETS}/${state.sheetId}:batchUpdate`, {
+    requests: [{ insertDimension: { range: { sheetId: state.tabIds.Items, dimension: 'COLUMNS', startIndex: 6, endIndex: 8 }, inheritFromBefore: true } }],
+  });
+  const status = itemsV.slice(1).map(r => [r && String(r[2] || '').trim() ? 'Current' : '']);
+  const data = [{ range: 'Items!G1:H1', values: [['Genre', 'Status']] }];
+  if (status.length) data.push({ range: `Items!H2:H${status.length + 1}`, values: status });
+  await post(`${SHEETS}/${state.sheetId}/values:batchUpdate`, { valueInputOption: 'RAW', data });
+}
+
 function itemToRow(it) {
   return [
-    it.id, it.category, it.name, it.difficulty, it.last, it.times,
+    it.id, it.category, it.name, it.difficulty, it.last, it.times, it.genre || '', cap(it.status || 'current'),
     ...state.fields.map(f => {
       const v = it.extra[f.id] ?? '';
       return f.type === 'number' && v !== '' && !isNaN(+v) ? +v : v;
@@ -430,7 +471,7 @@ async function deleteItemRow(it) {
   });
 }
 
-async function saveFieldConfig(newFields, newSettings) {
+async function saveFieldConfig(newFields, newSettings, newGenres) {
   const keep = new Set(newFields.map(f => f.id));
   const requests = [];
   // delete columns of removed fields, rightmost first so indexes stay valid
@@ -446,7 +487,7 @@ async function saveFieldConfig(newFields, newSettings) {
     data: [
       { range: 'Items!A1', values: [headerRow(newFields)] },
       { range: 'Fields!A1', values: [['id', 'label', 'type', 'options'], ...newFields.map(f => [f.id, f.label, f.type, f.options || ''])] },
-      { range: 'Settings!A1', values: [['key', 'days_between_reviews'], ...LEVELS.map(l => [l, newSettings[l]])] },
+      { range: 'Settings!A1', values: [['key', 'value'], ...LEVELS.map(l => [l, newSettings[l]]), ['genres', newGenres.join(', ')]] },
     ],
   });
 }
@@ -463,9 +504,28 @@ function dueScore(it) {
   const interval = Math.max(0.5, state.settings[it.difficulty || 'difficult'] || 1);
   return Math.max(d, 0) / interval + Math.random() * 0.3;
 }
+function allGenres() {
+  const out = [...state.genres];
+  state.items.forEach(i => { if (i.genre && !out.includes(i.genre)) out.push(i.genre); });
+  return out;
+}
+function genreChoices() {
+  const list = allGenres();
+  const untagged = state.items.some(i => i.status !== 'future' && !i.genre);
+  return list.length && untagged ? [...list, ''] : list;
+}
+function activeGenres() {
+  const ok = genreChoices();
+  return [...state.practice.genres].filter(g => ok.includes(g));
+}
+function isEligible(i) {           // Future items and unselected genres never come up in practice mode
+  if (i.status === 'future') return false;
+  const g = activeGenres();
+  return !g.length || g.includes(i.genre);
+}
 function pickNext(category) {
   const p = state.practice;
-  const all = state.items.filter(i => i.category === category);
+  const all = state.items.filter(i => i.category === category && isEligible(i));
   if (!all.length) return null;
   let pool = all.filter(i => !p.skipped.has(i.id));
   if (!pool.length) { p.skipped.clear(); pool = all; }
@@ -516,11 +576,17 @@ function render() {
 function renderPractice() {
   const p = state.practice, main = $('main');
   if (!p.category) {
+    const choices = genreChoices(), active = activeGenres();
     main.innerHTML = `
+      ${choices.length ? `<div class="genre-block">
+        <div class="lbl">Genre: ${active.length ? 'only the highlighted ones' : 'all (tap to narrow it down)'}</div>
+        <div class="chips">${choices.map((g, i) =>
+          `<button class="chip ${active.includes(g) ? 'active' : ''}" onclick="toggleGenre(${i})">${esc(g || 'No genre')}</button>`).join('')}</div>
+      </div>` : ''}
       <h2 style="font-family:var(--serif);font-size:26px;margin:4px 0 8px">What are you working on?</h2>
       <div class="cat-grid">
         ${CATEGORIES.map(c => {
-          const n = state.items.filter(i => i.category === c).length;
+          const n = state.items.filter(i => i.category === c && isEligible(i)).length;
           return `<button class="cat-btn" onclick="startCategory('${c}')">
             <span class="name">${c}</span><span class="count">${n} item${n === 1 ? '' : 's'}</span></button>`;
         }).join('')}
@@ -531,8 +597,9 @@ function renderPractice() {
   if (!it) {
     main.innerHTML = `
       <div class="row spread"><button class="btn small" onclick="changeCategory()">← Categories</button></div>
-      <div class="empty">No ${p.category.toLowerCase()} items yet.<br><br>
-      <button class="btn primary" onclick="state.view='data';render();openEdit(null,'${p.category}')">Add one</button></div>`;
+      <div class="empty">Nothing to practice in ${p.category.toLowerCase()} right now.<br>
+      Items marked Future are skipped, and so are genres you haven't selected.<br><br>
+      <button class="btn primary" onclick="state.view='data';render();openEdit(null,'${p.category}')">Add an item</button></div>`;
     return;
   }
   const facts = state.fields.filter(f => String(it.extra[f.id] ?? '') !== '')
@@ -544,7 +611,7 @@ function renderPractice() {
     </div>
     ${p.doneToday ? `<div class="notice">You've practiced everything in ${p.category} today. Showing items again in a random order.</div>` : ''}
     <div class="prompt-card">
-      <div class="prompt-cat">${esc(it.category)}</div>
+      <div class="prompt-cat">${esc(it.category)}${it.genre ? `<span class="prompt-genre">${esc(it.genre)}</span>` : ''}</div>
       <div class="prompt-name">${esc(it.name)}</div>
       ${facts ? `<dl class="facts">${facts}</dl>` : ''}
       <div class="history">
@@ -557,6 +624,12 @@ function renderPractice() {
         ${LEVELS.map(l => `<button class="${l}" ${p.busy ? 'disabled' : ''} onclick="rate('${l}')">${cap(l)}</button>`).join('')}
       </div>
     </div>`;
+}
+function toggleGenre(i) {
+  const g = genreChoices()[i], set = state.practice.genres;
+  if (set.has(g)) set.delete(g); else set.add(g);
+  try { localStorage.setItem('ptGenres', JSON.stringify([...set])); } catch (_) {}
+  renderPractice();
 }
 function startCategory(c) {
   const p = state.practice; p.category = c; p.skipped = new Set(); p.current = pickNext(c); renderPractice();
@@ -585,11 +658,18 @@ async function rate(level) {
 /* =====================================================================
    DATA VIEW (see + edit everything)
    ===================================================================== */
+function genreMatches(i) {
+  if (state.genreFilter === 'All') return true;
+  if (state.genreFilter === '__none') return !i.genre;
+  return i.genre === state.genreFilter;
+}
 function renderData() {
-  const main = $('main');
+  const main = $('main'), gl = allGenres();
   let items = state.items.filter(i =>
     (state.filter === 'All' || i.category === state.filter) &&
-    (!state.search || (i.name + ' ' + Object.values(i.extra).join(' ')).toLowerCase().includes(state.search.toLowerCase())));
+    (state.statusFilter === 'All' || i.status === state.statusFilter.toLowerCase()) &&
+    genreMatches(i) &&
+    (!state.search || (i.name + ' ' + i.genre + ' ' + Object.values(i.extra).join(' ')).toLowerCase().includes(state.search.toLowerCase())));
   if (state.sort === 'oldest') items.sort((a, b) => (daysSince(b.last) ?? 99999) - (daysSince(a.last) ?? 99999));
   else if (state.sort === 'newest') items.sort((a, b) => (daysSince(a.last) ?? 99999) - (daysSince(b.last) ?? 99999));
   else if (state.sort === 'hardest') items.sort((a, b) => (LEVELS.indexOf(b.difficulty || 'x')) - (LEVELS.indexOf(a.difficulty || 'x')));
@@ -599,6 +679,10 @@ function renderData() {
     <tr onclick="openEdit('${i.id}')">
       <td class="name">${esc(i.name)}</td>
       <td>${esc(i.category)}</td>
+      <td>${esc(i.genre)}</td>
+      <td>${i.status === 'future'
+        ? `<span class="pill future">Future</span><button class="btn small learn" onclick="event.stopPropagation();startLearning('${i.id}')">Start learning</button>`
+        : 'Current'}</td>
       <td>${i.difficulty ? `<span class="pill ${i.difficulty}">${cap(i.difficulty)}</span>` : ''}</td>
       <td>${i.last ? esc(agoText(i.last)) : ''}</td>
       <td>${i.times}</td>
@@ -608,11 +692,21 @@ function renderData() {
   main.innerHTML = `
     <div class="toolbar">
       <input type="search" placeholder="Search items" value="${esc(state.search)}" oninput="state.search=this.value;renderDataBody()" id="search">
-      <select onchange="state.sort=this.value;render()">
+      <button class="btn primary" onclick="openEdit(null)">+ Add item</button>
+    </div>
+    <div class="toolbar">
+      <select onchange="state.sort=this.value;render()" aria-label="Sort">
         ${[['oldest', 'Longest since practiced'], ['newest', 'Most recent first'], ['hardest', 'Hardest first'], ['name', 'Name A–Z']]
           .map(([v, l]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
-      <button class="btn primary" onclick="openEdit(null)">+ Add item</button>
+      <select onchange="state.statusFilter=this.value;render()" aria-label="Status">
+        ${['All', 'Current', 'Future'].map(v => `<option value="${v}" ${state.statusFilter === v ? 'selected' : ''}>${v === 'All' ? 'Current and future' : v + ' only'}</option>`).join('')}
+      </select>
+      ${gl.length ? `<select onchange="state.genreFilter=this.value;render()" aria-label="Genre">
+        <option value="All">All genres</option>
+        ${gl.map(g => `<option value="${esc(g)}" ${state.genreFilter === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+        <option value="__none" ${state.genreFilter === '__none' ? 'selected' : ''}>No genre</option>
+      </select>` : ''}
     </div>
     <div class="chips">
       ${['All', ...CATEGORIES].map(c => `<button class="chip ${state.filter === c ? 'active' : ''}" onclick="state.filter='${c}';render()">${c}</button>`).join('')}
@@ -623,11 +717,11 @@ function renderData() {
 function tableHtml(rows) {
   if (!rows) return `<div class="table-scroll"><div class="empty">Nothing matches. Add an item to get started.</div></div>`;
   return `<div class="table-scroll"><table>
-    <thead><tr><th>Name</th><th>Category</th><th>Level</th><th>Last practiced</th><th>Times</th>
+    <thead><tr><th>Name</th><th>Category</th><th>Genre</th><th>Status</th><th>Level</th><th>Last practiced</th><th>Times</th>
     ${state.fields.map(f => `<th>${esc(f.label)}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
-function renderDataBody() {           // re-render just the table while typing in search
+function renderDataBody() {           // re-render while typing in search, keeping focus
   const keepFocus = document.activeElement && document.activeElement.id === 'search';
   const pos = keepFocus ? document.activeElement.selectionStart : 0;
   renderData();
@@ -648,15 +742,23 @@ function fieldInput(f, value) {
 let editingId = null;
 function openEdit(id, presetCategory) {
   editingId = id;
+  const presetGenre = !['All', '__none'].includes(state.genreFilter) ? state.genreFilter : '';
   const it = id ? state.items.find(i => i.id === id)
-    : { category: presetCategory || (state.filter !== 'All' ? state.filter : CATEGORIES[0]), name: '', difficulty: '', last: '', times: 0, extra: {} };
+    : { category: presetCategory || (state.filter !== 'All' ? state.filter : CATEGORIES[0]), name: '', genre: presetGenre,
+        status: state.statusFilter === 'Future' ? 'future' : 'current', difficulty: '', last: '', times: 0, extra: {} };
   const lastIso = parseDate(it.last) ? (() => { const d = parseDate(it.last); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })() : '';
+  const genreOpts = allGenres(); if (it.genre && !genreOpts.includes(it.genre)) genreOpts.push(it.genre);
   $('dlg').innerHTML = `
     <div class="dlg-body">
       <h2>${id ? 'Edit item' : 'Add item'}</h2>
       <label class="field">Category<select id="e_cat">
         ${CATEGORIES.map(c => `<option ${c === it.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label class="field">Name (this is what you'll see in practice mode)<input id="e_name" value="${esc(it.name)}"></label>
+      <label class="field">Genre<select id="e_genre"><option value=""></option>
+        ${genreOpts.map(g => `<option ${g === it.genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
+      <label class="field">Status (future items stay out of practice mode)<select id="e_status">
+        <option value="current" ${it.status !== 'future' ? 'selected' : ''}>Current</option>
+        <option value="future" ${it.status === 'future' ? 'selected' : ''}>Future</option></select></label>
       ${state.fields.map(f => fieldInput(f, it.extra[f.id] ?? '')).join('')}
       <label class="field">Difficulty<select id="e_diff"><option value=""></option>
         ${LEVELS.map(l => `<option value="${l}" ${l === it.difficulty ? 'selected' : ''}>${cap(l)}</option>`).join('')}</select></label>
@@ -677,13 +779,21 @@ async function saveEditing() {
   const extra = {};
   state.fields.forEach(f => extra[f.id] = $('e_f_' + f.id).value);
   const base = editingId ? state.items.find(i => i.id === editingId) : { id: newId(), times: 0 };
-  const it = { ...base, category: $('e_cat').value, name, difficulty: $('e_diff').value, last: $('e_last').value, extra };
+  const it = { ...base, category: $('e_cat').value, name, genre: $('e_genre').value, status: $('e_status').value,
+               difficulty: $('e_diff').value, last: $('e_last').value, extra };
   $('e_save').disabled = true;
   try {
     if (editingId) await writeItem(it); else await appendItem(it);
     await loadAll();
     $('dlg').close(); toast('Saved'); render();
   } catch (e) { toast('Could not save: ' + e.message); $('e_save').disabled = false; }
+}
+async function startLearning(id) {        // one tap: Future → Current
+  const it = state.items.find(i => i.id === id); if (!it) return;
+  it.status = 'current';
+  try { await writeItem(it); toast(`"${it.name}" is now in your practice rotation`); }
+  catch (e) { it.status = 'future'; toast('Could not update: ' + e.message); }
+  renderData();
 }
 async function deleteEditing() {
   const it = state.items.find(i => i.id === editingId);
@@ -696,9 +806,14 @@ async function deleteEditing() {
    FIELDS PAGE (the "no code" admin)
    ===================================================================== */
 function renderFields() {
-  if (!state.draft) state.draft = { fields: state.fields.map(f => ({ ...f })), settings: { ...state.settings } };
+  if (!state.draft) state.draft = { fields: state.fields.map(f => ({ ...f })), settings: { ...state.settings }, genres: state.genres.join(', ') };
   const d = state.draft;
   $('main').innerHTML = `
+    <div class="panel">
+      <h2>Genres</h2>
+      <p class="hint">The genres you can tag items with, separated by commas. Practice mode lets you narrow down to one or more of them.</p>
+      <input class="wide" data-g="1" value="${esc(d.genres)}" placeholder="Gypsy jazz, Bluegrass" aria-label="Genres">
+    </div>
     <div class="panel">
       <h2>Fields</h2>
       <p class="hint">Extra details stored with every item, like a key or a tempo. New fields become new columns in your sheet. Deleting a field deletes that column's data.</p>
@@ -731,10 +846,9 @@ function renderFields() {
 }
 $('main').addEventListener('input', e => {
   const t = e.target, d = state.draft; if (!d) return;
+  if (t.dataset.g) { d.genres = t.value; return; }
   if (t.dataset.s) { d.settings[t.dataset.s] = t.value; return; }
-  if (t.dataset.i !== undefined) {
-    d.fields[+t.dataset.i][t.dataset.k] = t.value;
-  }
+  if (t.dataset.i !== undefined) d.fields[+t.dataset.i][t.dataset.k] = t.value;
 });
 $('main').addEventListener('change', e => {
   const t = e.target;
@@ -757,12 +871,16 @@ async function saveFields() {
     if (!(v > 0)) { toast('Days must be a number above 0'); return; }
     settings[l] = v;
   }
+  const seen = new Set(), genres = [];
+  d.genres.split(',').map(g => g.trim()).filter(Boolean).forEach(g => {
+    if (!seen.has(g.toLowerCase())) { seen.add(g.toLowerCase()); genres.push(g); }
+  });
   const fields = d.fields.map(f => ({ id: f.id, label: f.label.trim(), type: f.type, options: f.type === 'select' ? f.options : '' }));
   $('f_save').disabled = true;
   try {
-    await saveFieldConfig(fields, settings);
+    await saveFieldConfig(fields, settings, genres);
     await loadAll();
-    state.draft = null; toast('Fields saved'); render();
+    state.draft = null; toast('Saved'); render();
   } catch (e) { toast('Could not save: ' + e.message); $('f_save').disabled = false; }
 }
 </script>
