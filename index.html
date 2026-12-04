@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c2540">
+<title>Jazz Practice Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root {
+    --bg: #eef1f6;
+    --surface: #ffffff;
+    --ink: #1c2540;
+    --ink-soft: #5b6480;
+    --line: #d5dbe8;
+    --brass: #a97a1f;
+    --brass-bg: #f6ecd6;
+    --easy: #2f7d5b;
+    --moderate: #b7791f;
+    --difficult: #b4432f;
+    --radius: 12px;
+    --serif: "Newsreader", Georgia, "Times New Roman", serif;
+    --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121830;
+      --surface: #1b2340;
+      --ink: #eef1fa;
+      --ink-soft: #9ba5c4;
+      --line: #2d3860;
+      --brass: #e0b45a;
+      --brass-bg: #3a3220;
+      --easy: #5fc79a;
+      --moderate: #e6b24f;
+      --difficult: #f08a74;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 16px; line-height: 1.45;
+    padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+  .hidden { display: none !important; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
+
+  /* top bar */
+  header.bar { background: #1c2540; color: #eef1fa; }
+  header.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; padding-bottom: 0; }
+  .brand { font-family: var(--serif); font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+  .who { font-size: 13px; color: #aab4d4; display: flex; gap: 10px; align-items: center; }
+  .who button { background: none; border: 1px solid #44507c; color: #dfe5f7; border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+  nav.tabs { display: flex; gap: 4px; margin-top: 10px; }
+  nav.tabs button {
+    flex: 1; background: none; border: 0; color: #aab4d4; padding: 12px 8px; font-weight: 500;
+    border-bottom: 3px solid transparent;
+  }
+  nav.tabs button.active { color: #fff; border-bottom-color: #e0b45a; }
+
+  /* buttons */
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 16px; font-weight: 500; }
+  .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .btn.danger { color: var(--difficult); border-color: var(--difficult); background: transparent; }
+  .btn.small { padding: 6px 10px; font-size: 14px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .spread { justify-content: space-between; }
+
+  /* login / loading */
+  .center { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 16px; padding: 24px; }
+  .center h1 { font-family: var(--serif); font-size: 38px; margin: 0; line-height: 1.1; }
+  .center p { margin: 0 auto; max-width: 34ch; color: var(--ink-soft); }
+  .err { color: var(--difficult); white-space: pre-wrap; text-align: left; max-width: 60ch; margin: 0 auto; }
+
+  /* practice */
+  .cat-grid { display: grid; gap: 12px; margin-top: 8px; }
+  .cat-btn {
+    text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 22px 20px; display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .cat-btn .name { font-family: var(--serif); font-size: 28px; font-weight: 600; }
+  .cat-btn .count { color: var(--ink-soft); font-size: 14px; }
+  .cat-btn:active { background: var(--brass-bg); }
+  .prompt-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 20px; margin-top: 8px; }
+  .prompt-cat { color: var(--brass); font-weight: 600; font-size: 14px; }
+  .prompt-name { font-family: var(--serif); font-size: 32px; line-height: 1.15; font-weight: 600; margin: 6px 0 16px; overflow-wrap: anywhere; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 16px; }
+  .facts dt { color: var(--ink-soft); font-size: 14px; }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .history { color: var(--ink-soft); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .rate-label { margin: 18px 0 8px; font-weight: 600; }
+  .rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rate button {
+    padding: 18px 6px; border-radius: 12px; border: 2px solid; background: transparent; font-weight: 600; font-size: 17px;
+  }
+  .rate .easy { border-color: var(--easy); color: var(--easy); }
+  .rate .moderate { border-color: var(--moderate); color: var(--moderate); }
+  .rate .difficult { border-color: var(--difficult); color: var(--difficult); }
+  .rate button:active { background: var(--brass-bg); }
+  .rate button:disabled { opacity: .5; }
+  .notice { background: var(--brass-bg); border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }
+
+  /* data view */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar input, .toolbar select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .toolbar input[type=search] { flex: 1; min-width: 140px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 6px 14px; font-size: 14px; }
+  .chip.active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .table-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+  th { color: var(--ink-soft); font-weight: 500; position: sticky; top: 0; background: var(--surface); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--brass-bg); }
+  tr:last-child td { border-bottom: 0; }
+  td.name { font-weight: 600; white-space: normal; min-width: 180px; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1.5px solid; }
+  .pill.easy { color: var(--easy); border-color: var(--easy); }
+  .pill.moderate { color: var(--moderate); border-color: var(--moderate); }
+  .pill.difficult { color: var(--difficult); border-color: var(--difficult); }
+  .empty { padding: 28px; text-align: center; color: var(--ink-soft); }
+
+  /* dialog */
+  dialog { border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(520px, calc(100vw - 24px)); max-height: 92vh; background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: rgba(10, 15, 35, .55); }
+  .dlg-body { padding: 18px; display: grid; gap: 12px; }
+  .dlg-body h2 { font-family: var(--serif); margin: 0; font-size: 24px; }
+  label.field { display: grid; gap: 4px; font-size: 14px; color: var(--ink-soft); }
+  label.field input, label.field select, label.field textarea {
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font-size: 16px;
+  }
+
+  /* fields admin */
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-family: var(--serif); margin: 0 0 4px; font-size: 22px; }
+  .panel p.hint { margin: 0 0 12px; color: var(--ink-soft); font-size: 14px; }
+  .frow { display: grid; grid-template-columns: 1.4fr 1fr 1.4fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+  .frow input, .frow select, .interval input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); width: 100%; }
+  .interval { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .interval label { display: grid; gap: 4px; font-size: 14px; color: var(--ink-soft); }
+  @media (max-width: 560px) {
+    .frow { grid-template-columns: 1fr 1fr; }
+    .frow input[data-k=options] { grid-column: 1 / 2; }
+    .prompt-name { font-size: 28px; }
+  }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0)); transform: translateX(-50%);
+    background: #1c2540; color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 14px; z-index: 50; max-width: 90vw;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .prompt-card { animation: settle .18s ease-out; }
+    @keyframes settle { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ SIGN-IN ============ -->
+<div id="login" class="center">
+  <h1>Practice tracker</h1>
+  <p>Sign in with Google. Your practice list is saved in a spreadsheet in your own Google Drive.</p>
+  <div><button class="btn primary" id="signin-btn" onclick="signIn()">Sign in with Google</button></div>
+  <div id="login-err" class="err"></div>
+</div>
+
+<!-- ============ LOADING ============ -->
+<div id="loading" class="center hidden"><p>Opening your practice sheet…</p></div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <header class="bar">
+    <div class="wrap">
+      <div class="brand">Practice tracker</div>
+      <div class="who"><span id="who-name"></span><button onclick="signOut()">Sign out</button></div>
+    </div>
+    <div class="wrap" style="padding-top:0">
+      <nav class="tabs" id="tabs">
+        <button data-view="practice" class="active">Practice</button>
+        <button data-view="data">My items</button>
+        <button data-view="fields">Fields</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="main"></main>
+</div>
+
+<dialog id="dlg"></dialog>
+<div id="toast" class="hidden"></div>
+
+<script>
+/* =====================================================================
+   CONFIG — the only things you must edit
+   ===================================================================== */
+const CLIENT_ID = 'PASTE_YOUR_CLIENT_ID_HERE.apps.googleusercontent.com';
+
+const SCOPES = 'https://www.googleapis.com/auth/drive.file';   // only files this app creates
+const SHEET_TITLE = 'Jazz Practice Tracker';                   // name of the spreadsheet created in each user's Drive
+const CATEGORIES = ['Technique', 'Repertoire', 'Improvisation'];
+const LEVELS = ['easy', 'moderate', 'difficult'];
+
+// Starter custom fields. After the first run these live in the "Fields" tab of each
+// user's sheet and are edited from the Fields page, so changing this later only
+// affects brand-new users.
+const DEFAULT_FIELDS = [
+  { id: 'notes',  label: 'Notes',               type: 'text',   options: '' },
+  { id: 'key',    label: 'Key',                 type: 'text',   options: '' },
+  { id: 'tempo',  label: 'Target tempo (BPM)',  type: 'number', options: '' },
+  { id: 'source', label: 'Source',              type: 'text',   options: '' },
+];
+
+// Practice algorithm: how many days before an item "comes due" again, by rating.
+const DEFAULT_SETTINGS = { easy: 7, moderate: 3, difficult: 1 };
+
+// Built-in columns of the Items tab (custom fields come after these)
+const CORE = ['ID', 'Category', 'Name', 'Difficulty', 'Last Practiced', 'Times Practiced'];
+
+/* =====================================================================
+   STATE + SMALL HELPERS
+   ===================================================================== */
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const state = {
+  sheetId: null, tabIds: {}, items: [], fields: [], settings: { ...DEFAULT_SETTINGS },
+  view: 'practice', filter: 'All', search: '', sort: 'oldest',
+  practice: { category: null, current: null, skipped: new Set(), doneToday: false, busy: false },
+  draft: null,
+};
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const newId = () => Math.random().toString(36).slice(2, 10);
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+
+function todayStr() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function parseDate(s) {
+  if (!s) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s);
+  return isNaN(d) ? null : d;
+}
+function daysSince(s) {
+  const d = parseDate(s); if (!d) return null;
+  const t = new Date(); const t0 = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  return Math.round((t0 - d) / 86400000);
+}
+function agoText(s) {
+  const n = daysSince(s);
+  if (n === null) return 'never';
+  if (n <= 0) return 'today';
+  if (n === 1) return 'yesterday';
+  return n + ' days ago';
+}
+function colLetter(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function normCat(c) { const f = CATEGORIES.find(x => x.toLowerCase() === String(c || '').trim().toLowerCase()); return f || String(c || '').trim(); }
+function normLevel(l) { l = String(l || '').trim().toLowerCase(); return LEVELS.includes(l) ? l : ''; }
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+function show(which) {
+  ['login', 'loading', 'app'].forEach(id => $(id).classList.toggle('hidden', id !== which));
+}
+
+/* =====================================================================
+   GOOGLE SIGN-IN (Google Identity Services, token flow) + API WRAPPER
+   ===================================================================== */
+let tokenClient = null, accessToken = null, tokenExpiry = 0, tokenResolve = null, tokenReject = null;
+
+function initAuth() {
+  if (tokenClient) return true;
+  if (typeof google === 'undefined' || !google.accounts) return false;
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPES,
+    callback: resp => {
+      if (resp.error) { tokenReject && tokenReject(new Error(resp.error_description || resp.error)); return; }
+      accessToken = resp.access_token;
+      tokenExpiry = Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000;
+      tokenResolve && tokenResolve(accessToken);
+    },
+    error_callback: err => tokenReject && tokenReject(new Error(err.message || err.type || 'Sign-in was cancelled')),
+  });
+  return true;
+}
+function getToken() {
+  return new Promise((resolve, reject) => {
+    if (!initAuth()) return reject(new Error('Google sign-in is still loading. Try again in a moment.'));
+    tokenResolve = resolve; tokenReject = reject;
+    tokenClient.requestAccessToken({ prompt: '' });
+  });
+}
+async function signIn() {
+  $('login-err').textContent = '';
+  if (CLIENT_ID.startsWith('PASTE_YOUR')) {
+    $('login-err').textContent = 'Set CLIENT_ID at the top of the script in index.html first.';
+    return;
+  }
+  try { await getToken(); await boot(); }
+  catch (e) { $('login-err').textContent = e.message; show('login'); }
+}
+function signOut() {
+  if (accessToken && window.google) google.accounts.oauth2.revoke(accessToken, () => {});
+  accessToken = null; tokenExpiry = 0;
+  localStorage.removeItem('ptSheetId');
+  Object.assign(state, { sheetId: null, items: [], fields: [] });
+  state.practice = { category: null, current: null, skipped: new Set(), doneToday: false, busy: false };
+  show('login');
+}
+
+async function api(url, opts = {}, retry = true) {
+  if (!accessToken || Date.now() > tokenExpiry) await getToken();
+  const res = await fetch(url, {
+    ...opts,
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 401 && retry) { accessToken = null; return api(url, opts, false); }
+  if (!res.ok) {
+    let msg = res.status + ' ' + res.statusText;
+    try { const j = await res.json(); msg = (j.error && j.error.message) || msg; } catch (_) {}
+    const err = new Error(msg); err.status = res.status; throw err;
+  }
+  return res.status === 204 ? null : res.json();
+}
+const post = (url, body) => api(url, { method: 'POST', body: JSON.stringify(body) });
+const put = (url, body) => api(url, { method: 'PUT', body: JSON.stringify(body) });
+
+/* =====================================================================
+   SPREADSHEET LAYER
+   ===================================================================== */
+const headerRow = fields => [...CORE, ...fields.map(f => f.label)];
+
+async function loadMeta(id) {
+  const m = await api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  state.tabIds = {};
+  m.sheets.forEach(s => state.tabIds[s.properties.title] = s.properties.sheetId);
+  if (state.tabIds.Items === undefined) throw new Error('Items tab missing');
+}
+
+async function createSheet() {
+  const mk = title => ({ properties: { title, gridProperties: { frozenRowCount: 1 } } });
+  const created = await post(SHEETS, { properties: { title: SHEET_TITLE }, sheets: [mk('Items'), mk('Fields'), mk('Settings')] });
+  const samples = [
+    ['Technique', 'Major 7 arpeggios, all 12 keys', 'Start at 80 BPM, eighth notes'],
+    ['Repertoire', 'Autumn Leaves', 'Play the melody and comp the changes'],
+    ['Improvisation', 'ii-V-I lines using guide tones', 'Three choruses, no repeated licks'],
+  ].map(([cat, name, note]) => [newId(), cat, name, '', '', 0, note, '', '', '']);
+  await post(`${SHEETS}/${created.spreadsheetId}/values:batchUpdate`, {
+    valueInputOption: 'RAW',
+    data: [
+      { range: 'Items!A1', values: [headerRow(DEFAULT_FIELDS), ...samples] },
+      { range: 'Fields!A1', values: [['id', 'label', 'type', 'options'], ...DEFAULT_FIELDS.map(f => [f.id, f.label, f.type, f.options])] },
+      { range: 'Settings!A1', values: [['key', 'days_between_reviews'], ...Object.entries(DEFAULT_SETTINGS)] },
+    ],
+  });
+  return created.spreadsheetId;
+}
+
+async function findOrCreateSheet() {
+  let id = localStorage.getItem('ptSheetId');
+  if (id) { try { await loadMeta(id); return id; } catch (_) { id = null; } }
+  const q = encodeURIComponent(`name='${SHEET_TITLE}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
+  const list = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime&fields=files(id,name)`);
+  id = list.files.length ? list.files[0].id : await createSheet();
+  await loadMeta(id);
+  localStorage.setItem('ptSheetId', id);
+  return id;
+}
+
+async function loadAll() {
+  const id = state.sheetId;
+  const r = await api(`${SHEETS}/${id}/values:batchGet?ranges=Items&ranges=Fields&ranges=Settings`);
+  const [itemsV, fieldsV, setV] = r.valueRanges.map(v => v.values || []);
+
+  state.fields = fieldsV.slice(1).filter(x => x[0]).map(x => ({
+    id: x[0], label: x[1] || x[0], type: x[2] || 'text', options: x[3] || '',
+  }));
+  const s = { ...DEFAULT_SETTINGS };
+  setV.slice(1).forEach(x => { if (x[0] in s && x[1] !== '' && !isNaN(+x[1])) s[x[0]] = +x[1]; });
+  state.settings = s;
+
+  const fixes = [];
+  state.items = [];
+  itemsV.slice(1).forEach((r, idx) => {
+    const row = idx + 2;
+    if (!r || !String(r[2] || '').trim()) return;           // skip rows with no name
+    let rid = r[0];
+    if (!rid) { rid = newId(); fixes.push({ range: `Items!A${row}`, values: [[rid]] }); }  // rows pasted in by hand get an ID
+    const extra = {};
+    state.fields.forEach((f, i) => extra[f.id] = r[CORE.length + i] ?? '');
+    state.items.push({
+      row, id: rid, category: normCat(r[1]), name: String(r[2]).trim(),
+      difficulty: normLevel(r[3]), last: r[4] || '', times: parseInt(r[5]) || 0, extra,
+    });
+  });
+  if (fixes.length) await post(`${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: fixes });
+}
+
+function itemToRow(it) {
+  return [
+    it.id, it.category, it.name, it.difficulty, it.last, it.times,
+    ...state.fields.map(f => {
+      const v = it.extra[f.id] ?? '';
+      return f.type === 'number' && v !== '' && !isNaN(+v) ? +v : v;
+    }),
+  ];
+}
+function lastColumn() { return colLetter(CORE.length + state.fields.length); }
+
+async function writeItem(it) {
+  const range = `Items!A${it.row}:${lastColumn()}${it.row}`;
+  await put(`${SHEETS}/${state.sheetId}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { values: [itemToRow(it)] });
+}
+async function appendItem(it) {
+  await post(`${SHEETS}/${state.sheetId}/values/Items!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: [itemToRow(it)] });
+}
+async function deleteItemRow(it) {
+  await post(`${SHEETS}/${state.sheetId}:batchUpdate`, {
+    requests: [{ deleteDimension: { range: { sheetId: state.tabIds.Items, dimension: 'ROWS', startIndex: it.row - 1, endIndex: it.row } } }],
+  });
+}
+
+async function saveFieldConfig(newFields, newSettings) {
+  const keep = new Set(newFields.map(f => f.id));
+  const requests = [];
+  // delete columns of removed fields, rightmost first so indexes stay valid
+  state.fields.map((f, i) => ({ f, i })).filter(x => !keep.has(x.f.id)).sort((a, b) => b.i - a.i).forEach(x => {
+    const col = CORE.length + x.i;
+    requests.push({ deleteDimension: { range: { sheetId: state.tabIds.Items, dimension: 'COLUMNS', startIndex: col, endIndex: col + 1 } } });
+  });
+  if (requests.length) await post(`${SHEETS}/${state.sheetId}:batchUpdate`, { requests });
+
+  await post(`${SHEETS}/${state.sheetId}/values:batchClear`, { ranges: ['Fields!A2:D500', 'Settings!A2:B50'] });
+  await post(`${SHEETS}/${state.sheetId}/values:batchUpdate`, {
+    valueInputOption: 'RAW',
+    data: [
+      { range: 'Items!A1', values: [headerRow(newFields)] },
+      { range: 'Fields!A1', values: [['id', 'label', 'type', 'options'], ...newFields.map(f => [f.id, f.label, f.type, f.options || ''])] },
+      { range: 'Settings!A1', values: [['key', 'days_between_reviews'], ...LEVELS.map(l => [l, newSettings[l]])] },
+    ],
+  });
+}
+
+/* =====================================================================
+   PRACTICE ALGORITHM
+   Each item has a "due score" = days since last practiced ÷ target interval for its rating.
+   Never-practiced items always come first. Highest score wins, with a small random
+   nudge so items with equal scores don't always appear in the same order.
+   ===================================================================== */
+function dueScore(it) {
+  const d = daysSince(it.last);
+  if (d === null) return 1000 + Math.random();                       // never practiced
+  const interval = Math.max(0.5, state.settings[it.difficulty || 'difficult'] || 1);
+  return Math.max(d, 0) / interval + Math.random() * 0.3;
+}
+function pickNext(category) {
+  const p = state.practice;
+  const all = state.items.filter(i => i.category === category);
+  if (!all.length) return null;
+  let pool = all.filter(i => !p.skipped.has(i.id));
+  if (!pool.length) { p.skipped.clear(); pool = all; }
+  pool.sort((a, b) => dueScore(b) - dueScore(a));
+  const best = pool[0];
+  p.doneToday = daysSince(best.last) === 0;       // everything in the category was already practiced today
+  return best;
+}
+
+/* =====================================================================
+   BOOT + NAVIGATION
+   ===================================================================== */
+async function boot() {
+  show('loading');
+  try {
+    state.sheetId = await findOrCreateSheet();
+    await loadAll();
+    try {
+      const about = await api('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)');
+      $('who-name').textContent = about.user.emailAddress || about.user.displayName || '';
+    } catch (_) {}
+    show('app');
+    render();
+  } catch (e) {
+    show('login');
+    $('login-err').textContent = 'Could not open your sheet: ' + e.message +
+      '\n\nIf this says the Sheets or Drive API is disabled, enable both in Google Cloud Console (see setup guide).';
+  }
+}
+
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-view]'); if (!b) return;
+  state.view = b.dataset.view;
+  if (state.view === 'fields') state.draft = null;
+  render();
+});
+
+function render() {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+  if (state.view === 'practice') renderPractice();
+  else if (state.view === 'data') renderData();
+  else renderFields();
+}
+
+/* =====================================================================
+   PRACTICE VIEW
+   ===================================================================== */
+function renderPractice() {
+  const p = state.practice, main = $('main');
+  if (!p.category) {
+    main.innerHTML = `
+      <h2 style="font-family:var(--serif);font-size:26px;margin:4px 0 8px">What are you working on?</h2>
+      <div class="cat-grid">
+        ${CATEGORIES.map(c => {
+          const n = state.items.filter(i => i.category === c).length;
+          return `<button class="cat-btn" onclick="startCategory('${c}')">
+            <span class="name">${c}</span><span class="count">${n} item${n === 1 ? '' : 's'}</span></button>`;
+        }).join('')}
+      </div>`;
+    return;
+  }
+  const it = p.current;
+  if (!it) {
+    main.innerHTML = `
+      <div class="row spread"><button class="btn small" onclick="changeCategory()">← Categories</button></div>
+      <div class="empty">No ${p.category.toLowerCase()} items yet.<br><br>
+      <button class="btn primary" onclick="state.view='data';render();openEdit(null,'${p.category}')">Add one</button></div>`;
+    return;
+  }
+  const facts = state.fields.filter(f => String(it.extra[f.id] ?? '') !== '')
+    .map(f => `<dt>${esc(f.label)}</dt><dd>${esc(it.extra[f.id])}</dd>`).join('');
+  main.innerHTML = `
+    <div class="row spread">
+      <button class="btn small" onclick="changeCategory()">← Categories</button>
+      <button class="btn small" onclick="skipItem()">Skip for now</button>
+    </div>
+    ${p.doneToday ? `<div class="notice">You've practiced everything in ${p.category} today. Showing items again in a random order.</div>` : ''}
+    <div class="prompt-card">
+      <div class="prompt-cat">${esc(it.category)}</div>
+      <div class="prompt-name">${esc(it.name)}</div>
+      ${facts ? `<dl class="facts">${facts}</dl>` : ''}
+      <div class="history">
+        Last practiced ${agoText(it.last)}
+        ${it.difficulty ? ` · last rated <span class="pill ${it.difficulty}">${cap(it.difficulty)}</span>` : ''}
+        · ${it.times} time${it.times === 1 ? '' : 's'}
+      </div>
+      <div class="rate-label">How did it go?</div>
+      <div class="rate">
+        ${LEVELS.map(l => `<button class="${l}" ${p.busy ? 'disabled' : ''} onclick="rate('${l}')">${cap(l)}</button>`).join('')}
+      </div>
+    </div>`;
+}
+function startCategory(c) {
+  const p = state.practice; p.category = c; p.skipped = new Set(); p.current = pickNext(c); renderPractice();
+}
+function changeCategory() { const p = state.practice; p.category = null; p.current = null; renderPractice(); }
+function skipItem() {
+  const p = state.practice; p.skipped.add(p.current.id); p.current = pickNext(p.category); renderPractice();
+}
+async function rate(level) {
+  const p = state.practice, it = p.current;
+  if (p.busy || !it) return;
+  p.busy = true; renderPractice();
+  const prev = { difficulty: it.difficulty, last: it.last, times: it.times };
+  it.difficulty = level; it.last = todayStr(); it.times += 1;
+  try {
+    await writeItem(it);
+    p.current = pickNext(p.category);
+    toast('Saved as ' + level);
+  } catch (e) {
+    Object.assign(it, prev);
+    toast('Could not save: ' + e.message);
+  }
+  p.busy = false; renderPractice();
+}
+
+/* =====================================================================
+   DATA VIEW (see + edit everything)
+   ===================================================================== */
+function renderData() {
+  const main = $('main');
+  let items = state.items.filter(i =>
+    (state.filter === 'All' || i.category === state.filter) &&
+    (!state.search || (i.name + ' ' + Object.values(i.extra).join(' ')).toLowerCase().includes(state.search.toLowerCase())));
+  if (state.sort === 'oldest') items.sort((a, b) => (daysSince(b.last) ?? 99999) - (daysSince(a.last) ?? 99999));
+  else if (state.sort === 'newest') items.sort((a, b) => (daysSince(a.last) ?? 99999) - (daysSince(b.last) ?? 99999));
+  else if (state.sort === 'hardest') items.sort((a, b) => (LEVELS.indexOf(b.difficulty || 'x')) - (LEVELS.indexOf(a.difficulty || 'x')));
+  else items.sort((a, b) => a.name.localeCompare(b.name));
+
+  const rows = items.map(i => `
+    <tr onclick="openEdit('${i.id}')">
+      <td class="name">${esc(i.name)}</td>
+      <td>${esc(i.category)}</td>
+      <td>${i.difficulty ? `<span class="pill ${i.difficulty}">${cap(i.difficulty)}</span>` : ''}</td>
+      <td>${i.last ? esc(agoText(i.last)) : ''}</td>
+      <td>${i.times}</td>
+      ${state.fields.map(f => `<td title="${esc(i.extra[f.id])}">${esc(i.extra[f.id])}</td>`).join('')}
+    </tr>`).join('');
+
+  main.innerHTML = `
+    <div class="toolbar">
+      <input type="search" placeholder="Search items" value="${esc(state.search)}" oninput="state.search=this.value;renderDataBody()" id="search">
+      <select onchange="state.sort=this.value;render()">
+        ${[['oldest', 'Longest since practiced'], ['newest', 'Most recent first'], ['hardest', 'Hardest first'], ['name', 'Name A–Z']]
+          .map(([v, l]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+      <button class="btn primary" onclick="openEdit(null)">+ Add item</button>
+    </div>
+    <div class="chips">
+      ${['All', ...CATEGORIES].map(c => `<button class="chip ${state.filter === c ? 'active' : ''}" onclick="state.filter='${c}';render()">${c}</button>`).join('')}
+    </div>
+    <div id="data-body">${tableHtml(rows)}</div>
+    <p style="margin-top:14px"><a href="https://docs.google.com/spreadsheets/d/${state.sheetId}/edit" target="_blank" rel="noopener" style="color:var(--brass)">Open the raw spreadsheet in Google Sheets</a></p>`;
+}
+function tableHtml(rows) {
+  if (!rows) return `<div class="table-scroll"><div class="empty">Nothing matches. Add an item to get started.</div></div>`;
+  return `<div class="table-scroll"><table>
+    <thead><tr><th>Name</th><th>Category</th><th>Level</th><th>Last practiced</th><th>Times</th>
+    ${state.fields.map(f => `<th>${esc(f.label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+function renderDataBody() {           // re-render just the table while typing in search
+  const keepFocus = document.activeElement && document.activeElement.id === 'search';
+  const pos = keepFocus ? document.activeElement.selectionStart : 0;
+  renderData();
+  if (keepFocus) { const s = $('search'); s.focus(); s.setSelectionRange(pos, pos); }
+}
+
+/* ---- add / edit dialog ---- */
+function fieldInput(f, value) {
+  const id = 'e_f_' + f.id;
+  if (f.type === 'select') {
+    const opts = f.options.split(',').map(s => s.trim()).filter(Boolean);
+    if (value && !opts.includes(value)) opts.push(value);
+    return `<label class="field">${esc(f.label)}<select id="${id}"><option value=""></option>
+      ${opts.map(o => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+  }
+  return `<label class="field">${esc(f.label)}<input id="${id}" type="${f.type === 'number' ? 'number' : 'text'}" ${f.type === 'number' ? 'step="any" inputmode="decimal"' : ''} value="${esc(value)}"></label>`;
+}
+let editingId = null;
+function openEdit(id, presetCategory) {
+  editingId = id;
+  const it = id ? state.items.find(i => i.id === id)
+    : { category: presetCategory || (state.filter !== 'All' ? state.filter : CATEGORIES[0]), name: '', difficulty: '', last: '', times: 0, extra: {} };
+  const lastIso = parseDate(it.last) ? (() => { const d = parseDate(it.last); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })() : '';
+  $('dlg').innerHTML = `
+    <div class="dlg-body">
+      <h2>${id ? 'Edit item' : 'Add item'}</h2>
+      <label class="field">Category<select id="e_cat">
+        ${CATEGORIES.map(c => `<option ${c === it.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="field">Name (this is what you'll see in practice mode)<input id="e_name" value="${esc(it.name)}"></label>
+      ${state.fields.map(f => fieldInput(f, it.extra[f.id] ?? '')).join('')}
+      <label class="field">Difficulty<select id="e_diff"><option value=""></option>
+        ${LEVELS.map(l => `<option value="${l}" ${l === it.difficulty ? 'selected' : ''}>${cap(l)}</option>`).join('')}</select></label>
+      <label class="field">Last practiced<input type="date" id="e_last" value="${lastIso}"></label>
+      <div class="row spread">
+        <div>${id ? '<button class="btn danger" onclick="deleteEditing()">Delete</button>' : ''}</div>
+        <div class="row">
+          <button class="btn" onclick="$('dlg').close()">Cancel</button>
+          <button class="btn primary" id="e_save" onclick="saveEditing()">Save</button>
+        </div>
+      </div>
+    </div>`;
+  $('dlg').showModal();
+}
+async function saveEditing() {
+  const name = $('e_name').value.trim();
+  if (!name) { toast('Give the item a name'); return; }
+  const extra = {};
+  state.fields.forEach(f => extra[f.id] = $('e_f_' + f.id).value);
+  const base = editingId ? state.items.find(i => i.id === editingId) : { id: newId(), times: 0 };
+  const it = { ...base, category: $('e_cat').value, name, difficulty: $('e_diff').value, last: $('e_last').value, extra };
+  $('e_save').disabled = true;
+  try {
+    if (editingId) await writeItem(it); else await appendItem(it);
+    await loadAll();
+    $('dlg').close(); toast('Saved'); render();
+  } catch (e) { toast('Could not save: ' + e.message); $('e_save').disabled = false; }
+}
+async function deleteEditing() {
+  const it = state.items.find(i => i.id === editingId);
+  if (!confirm(`Delete "${it.name}"? This removes its row from your sheet.`)) return;
+  try { await deleteItemRow(it); await loadAll(); $('dlg').close(); toast('Deleted'); render(); }
+  catch (e) { toast('Could not delete: ' + e.message); }
+}
+
+/* =====================================================================
+   FIELDS PAGE (the "no code" admin)
+   ===================================================================== */
+function renderFields() {
+  if (!state.draft) state.draft = { fields: state.fields.map(f => ({ ...f })), settings: { ...state.settings } };
+  const d = state.draft;
+  $('main').innerHTML = `
+    <div class="panel">
+      <h2>Fields</h2>
+      <p class="hint">Extra details stored with every item, like a key or a tempo. New fields become new columns in your sheet. Deleting a field deletes that column's data.</p>
+      <div id="frows">
+        ${d.fields.map((f, i) => `
+          <div class="frow">
+            <input data-i="${i}" data-k="label" value="${esc(f.label)}" placeholder="Field name" aria-label="Field name">
+            <select data-i="${i}" data-k="type" aria-label="Field type">
+              ${[['text', 'Text'], ['number', 'Number'], ['select', 'Pick list']].map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+            ${f.type === 'select'
+              ? `<input data-i="${i}" data-k="options" value="${esc(f.options)}" placeholder="Choices, separated by commas" aria-label="Choices">`
+              : '<span></span>'}
+            <button class="btn small danger" onclick="draftDelete(${i})" aria-label="Delete field">Delete</button>
+          </div>`).join('')}
+      </div>
+      <button class="btn small" onclick="draftAdd()">+ Add field</button>
+    </div>
+    <div class="panel">
+      <h2>Practice rhythm</h2>
+      <p class="hint">How many days to wait before an item comes up again, based on how you rated it last time.</p>
+      <div class="interval">
+        ${LEVELS.map(l => `<label>${cap(l)} (days)<input type="number" min="0.5" step="0.5" data-s="${l}" value="${d.settings[l]}"></label>`).join('')}
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="f_save" onclick="saveFields()">Save changes</button>
+      <button class="btn" onclick="state.draft=null;renderFields()">Discard</button>
+    </div>`;
+}
+$('main').addEventListener('input', e => {
+  const t = e.target, d = state.draft; if (!d) return;
+  if (t.dataset.s) { d.settings[t.dataset.s] = t.value; return; }
+  if (t.dataset.i !== undefined) {
+    d.fields[+t.dataset.i][t.dataset.k] = t.value;
+  }
+});
+$('main').addEventListener('change', e => {
+  const t = e.target;
+  if (state.draft && t.dataset.k === 'type') renderFields();   // show/hide the choices box
+});
+function draftAdd() { state.draft.fields.push({ id: 'f_' + newId(), label: '', type: 'text', options: '', isNew: true }); renderFields(); }
+function draftDelete(i) {
+  const f = state.draft.fields[i];
+  if (!f.isNew && !confirm(`Delete the "${f.label}" field and all its data?`)) return;
+  state.draft.fields.splice(i, 1); renderFields();
+}
+async function saveFields() {
+  const d = state.draft;
+  const labels = d.fields.map(f => f.label.trim());
+  if (labels.some(l => !l)) { toast('Every field needs a name'); return; }
+  if (new Set(labels.map(l => l.toLowerCase())).size !== labels.length) { toast('Field names must be different'); return; }
+  const settings = {};
+  for (const l of LEVELS) {
+    const v = parseFloat(d.settings[l]);
+    if (!(v > 0)) { toast('Days must be a number above 0'); return; }
+    settings[l] = v;
+  }
+  const fields = d.fields.map(f => ({ id: f.id, label: f.label.trim(), type: f.type, options: f.type === 'select' ? f.options : '' }));
+  $('f_save').disabled = true;
+  try {
+    await saveFieldConfig(fields, settings);
+    await loadAll();
+    state.draft = null; toast('Fields saved'); render();
+  } catch (e) { toast('Could not save: ' + e.message); $('f_save').disabled = false; }
+}
+</script>
+</body>
+</html>
