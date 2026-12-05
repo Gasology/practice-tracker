@@ -16,7 +16,8 @@
     --ink: #1c2540;
     --ink-soft: #5b6480;
     --line: #d5dbe8;
-    --brass: #a97a1f;
+    --brass: #96691a;
+    --on-brass: #ffffff;
     --brass-bg: #f6ecd6;
     --easy: #2f7d5b;
     --moderate: #b7791f;
@@ -33,6 +34,7 @@
       --ink-soft: #9ba5c4;
       --line: #2d3860;
       --brass: #e0b45a;
+      --on-brass: #121830;
       --brass-bg: #3a3220;
       --easy: #5fc79a;
       --moderate: #e6b24f;
@@ -128,6 +130,28 @@
   .pill.moderate { color: var(--moderate); border-color: var(--moderate); }
   .pill.difficult { color: var(--difficult); border-color: var(--difficult); }
   .pill.future { color: var(--ink-soft); border-color: var(--ink-soft); }
+  /* streak */
+  .streak-hero { background: #1c2540; color: #eef1fa; border-radius: var(--radius); padding: 22px 20px; display: flex; align-items: center; gap: 18px; }
+  .streak-hero .num { font-family: var(--serif); font-size: 72px; line-height: 1; font-weight: 600; }
+  .streak-hero .unit { font-size: 15px; color: #aab4d4; margin-top: 2px; }
+  .streak-hero .msg { margin-top: 10px; font-size: 14px; color: #c9d1ec; }
+  .flame { width: 64px; height: 64px; flex: none; }
+  .flame path { fill: #e0b45a; }
+  .flame.dim path { fill: #5d6890; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 18px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 8px; text-align: center; }
+  .stat b { display: block; font-family: var(--serif); font-size: 28px; line-height: 1.1; }
+  .stat span { font-size: 12px; color: var(--ink-soft); }
+  .months { display: grid; gap: 14px; }
+  .month { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .month h3 { margin: 0 0 10px; font-family: var(--serif); font-size: 19px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .cal.head { margin-bottom: 6px; }
+  .cal.head span { text-align: center; font-size: 12px; color: var(--ink-soft); }
+  .day { aspect-ratio: 1; border-radius: 50%; border: 2px solid transparent; background: transparent; font-size: 14px; padding: 0; color: var(--ink); }
+  .day.on { background: var(--brass); color: var(--on-brass); font-weight: 600; }
+  .day.today { border-color: var(--ink); }
+  .day:disabled { opacity: .3; cursor: default; }
   .genre-block { margin: 4px 0 18px; }
   .genre-block .lbl { font-size: 14px; color: var(--ink-soft); margin-bottom: 6px; }
   .genre-block .chips { margin-bottom: 0; }
@@ -194,6 +218,7 @@
       <nav class="tabs" id="tabs">
         <button data-view="practice" class="active">Practice</button>
         <button data-view="data">My items</button>
+        <button data-view="streak">Streak</button>
         <button data-view="fields">Fields</button>
       </nav>
     </div>
@@ -231,6 +256,9 @@ const DEFAULT_SETTINGS = { easy: 7, moderate: 3, difficult: 1 };
 // Built-in columns of the Items tab (custom fields come after these)
 const CORE = ['ID', 'Category', 'Name', 'Difficulty', 'Last Practiced', 'Times Practiced', 'Genre', 'Status'];
 
+// Columns of the Log tab: one row per practice session (this is what the streak is built from)
+const LOG_HEADER = ['Date', 'Item ID', 'Item Name', 'Category', 'Rating', 'Source'];
+
 // Starter genre list. After the first run it lives in the Settings tab and is edited from the Fields page.
 const DEFAULT_GENRES = ['Gypsy jazz', 'Bluegrass', 'Straight-ahead jazz'];
 
@@ -242,6 +270,7 @@ const state = {
   sheetId: null, tabIds: {}, items: [], fields: [], settings: { ...DEFAULT_SETTINGS },
   view: 'practice', filter: 'All', search: '', sort: 'oldest',
   genres: [...DEFAULT_GENRES], genreFilter: 'All', statusFilter: 'All',
+  log: [], streakMonths: 4, streakBusy: false, needsBackfill: false,
   practice: makePractice(),
   draft: null,
 };
@@ -257,6 +286,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 
 function todayStr() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function dateKey(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
 function parseDate(s) {
   if (!s) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -362,11 +392,26 @@ async function loadMeta(id) {
   state.tabIds = {};
   m.sheets.forEach(s => state.tabIds[s.properties.title] = s.properties.sheetId);
   if (state.tabIds.Items === undefined) throw new Error('Items tab missing');
+  if (state.tabIds.Log === undefined) await addLogTab(id);   // sheets created before the streak feature
+}
+async function addLogTab(id) {
+  const r = await post(`${SHEETS}/${id}:batchUpdate`, {
+    requests: [{ addSheet: { properties: { title: 'Log', gridProperties: { frozenRowCount: 1 } } } }],
+  });
+  state.tabIds.Log = r.replies[0].addSheet.properties.sheetId;
+  await put(`${SHEETS}/${id}/values/Log!A1?valueInputOption=RAW`, { values: [LOG_HEADER] });
+  state.needsBackfill = true;
+}
+async function backfillLog() {
+  // Best-effort history: one entry per item, dated by its last-practiced date
+  const rows = state.items.filter(i => parseDate(i.last))
+    .map(i => [dateKey(parseDate(i.last)), i.id, i.name, i.category, i.difficulty, 'backfill']);
+  if (rows.length) await post(`${SHEETS}/${state.sheetId}/values/Log!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: rows });
 }
 
 async function createSheet() {
   const mk = title => ({ properties: { title, gridProperties: { frozenRowCount: 1 } } });
-  const created = await post(SHEETS, { properties: { title: SHEET_TITLE }, sheets: [mk('Items'), mk('Fields'), mk('Settings')] });
+  const created = await post(SHEETS, { properties: { title: SHEET_TITLE }, sheets: [mk('Items'), mk('Fields'), mk('Settings'), mk('Log')] });
   const samples = [
     ['Technique', 'Major 7 arpeggios, all 12 keys', 'Start at 80 BPM, eighth notes', 'Straight-ahead jazz', 'Current'],
     ['Repertoire', 'Autumn Leaves', 'Play the melody and comp the changes', 'Straight-ahead jazz', 'Current'],
@@ -377,6 +422,7 @@ async function createSheet() {
     data: [
       { range: 'Items!A1', values: [headerRow(DEFAULT_FIELDS), ...samples] },
       { range: 'Fields!A1', values: [['id', 'label', 'type', 'options'], ...DEFAULT_FIELDS.map(f => [f.id, f.label, f.type, f.options])] },
+      { range: 'Log!A1', values: [LOG_HEADER] },
       { range: 'Settings!A1', values: [['key', 'value'], ...Object.entries(DEFAULT_SETTINGS), ['genres', DEFAULT_GENRES.join(', ')]] },
     ],
   });
@@ -396,8 +442,8 @@ async function findOrCreateSheet() {
 
 async function loadAll() {
   const id = state.sheetId;
-  const r = await api(`${SHEETS}/${id}/values:batchGet?ranges=Items&ranges=Fields&ranges=Settings`);
-  const [itemsV, fieldsV, setV] = r.valueRanges.map(v => v.values || []);
+  const r = await api(`${SHEETS}/${id}/values:batchGet?ranges=Items&ranges=Fields&ranges=Settings&ranges=Log`);
+  const [itemsV, fieldsV, setV, logV] = r.valueRanges.map(v => v.values || []);
 
   // One-time upgrade for sheets created before Genre and Status existed
   const hdr = itemsV[0] || [];
@@ -434,6 +480,11 @@ async function loadAll() {
     });
   });
   if (fixes.length) await post(`${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: fixes });
+
+  state.log = logV.slice(1).map((r, idx) => ({
+    row: idx + 2, date: r[0] || '', itemId: r[1] || '', name: r[2] || '', category: r[3] || '', rating: r[4] || '', source: r[5] || 'practice',
+  })).filter(e => parseDate(e.date));
+  if (state.needsBackfill) { state.needsBackfill = false; await backfillLog(); return loadAll(); }
 }
 
 async function migrateGenreStatus(itemsV) {
@@ -567,6 +618,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
   if (state.view === 'practice') renderPractice();
   else if (state.view === 'data') renderData();
+  else if (state.view === 'streak') renderStreak();
   else renderFields();
 }
 
@@ -646,8 +698,11 @@ async function rate(level) {
   it.difficulty = level; it.last = todayStr(); it.times += 1;
   try {
     await writeItem(it);
+    const before = computeStreaks(logDays());
+    await logPractice(it, level);
     p.current = pickNext(p.category);
-    toast('Saved as ' + level);
+    const after = computeStreaks(logDays());
+    toast(!before.doneToday && after.doneToday ? `Saved as ${level}. ${after.cur}-day streak!` : 'Saved as ' + level);
   } catch (e) {
     Object.assign(it, prev);
     toast('Could not save: ' + e.message);
@@ -805,6 +860,109 @@ async function deleteEditing() {
 /* =====================================================================
    FIELDS PAGE (the "no code" admin)
    ===================================================================== */
+/* =====================================================================
+   STREAK VIEW  (built from the Log tab: one row per practice session)
+   ===================================================================== */
+async function logPractice(it, level) {
+  const row = [todayStr(), it.id, it.name, it.category, level, 'practice'];
+  state.log.push({ row: null, date: row[0], itemId: it.id, name: it.name, category: it.category, rating: level, source: 'practice' });
+  try {
+    await post(`${SHEETS}/${state.sheetId}/values/Log!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: [row] });
+  } catch (e) { toast('Saved, but the streak log could not be updated: ' + e.message); }
+}
+function logDays() {                       // Map of 'YYYY-MM-DD' -> log entries for that day
+  const m = new Map();
+  state.log.forEach(e => {
+    const d = parseDate(e.date); if (!d) return;
+    const k = dateKey(d);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(e);
+  });
+  return m;
+}
+function computeStreaks(days) {
+  const t = new Date();
+  const d = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  const doneToday = days.has(dateKey(d));
+  if (!doneToday) d.setDate(d.getDate() - 1);       // the chain is still alive if you practiced yesterday
+  let cur = 0;
+  while (days.has(dateKey(d))) { cur++; d.setDate(d.getDate() - 1); }
+  let best = 0, run = 0, prev = null;
+  [...days.keys()].sort().forEach(k => {
+    const dt = parseDate(k);
+    run = prev && Math.round((dt - prev) / 86400000) === 1 ? run + 1 : 1;
+    best = Math.max(best, run); prev = dt;
+  });
+  const cutoff = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 29);
+  const last30 = [...days.keys()].filter(k => parseDate(k) >= cutoff).length;
+  return { cur, best, doneToday, total: days.size, last30 };
+}
+function monthHtml(y, m, days, todayKey) {
+  const first = new Date(y, m, 1), count = new Date(y, m + 1, 0).getDate();
+  let cells = '<span></span>'.repeat(first.getDay());
+  for (let d = 1; d <= count; d++) {
+    const k = `${y}-${pad(m + 1)}-${pad(d)}`, ents = days.get(k);
+    const label = ents ? `${k}: practiced (${ents.length} entr${ents.length === 1 ? 'y' : 'ies'})` : `${k}: no practice recorded`;
+    cells += `<button class="day ${ents ? 'on' : ''} ${k === todayKey ? 'today' : ''}" ${k > todayKey ? 'disabled' : ''}
+      onclick="toggleDay('${k}')" title="${label}" aria-label="${label}">${d}</button>`;
+  }
+  return `<div class="month"><h3>${first.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</h3>
+    <div class="cal head">${'SMTWTFS'.split('').map(c => `<span>${c}</span>`).join('')}</div>
+    <div class="cal">${cells}</div></div>`;
+}
+function renderStreak() {
+  const days = logDays(), st = computeStreaks(days), todayKey = todayStr(), now = new Date();
+  const msg = st.doneToday ? "You've practiced today. Come back tomorrow to keep the chain going."
+    : st.cur > 0 ? `Practice today to keep your ${st.cur}-day chain alive.`
+    : 'Practice today to start a new chain.';
+  const months = [];
+  for (let i = 0; i < state.streakMonths; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(monthHtml(d.getFullYear(), d.getMonth(), days, todayKey));
+  }
+  $('main').innerHTML = `
+    <div class="streak-hero">
+      <svg class="flame ${st.doneToday ? '' : 'dim'}" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1s6 5 6 12a6 6 0 0 1-12 0c0-2.4 1.2-4 2.4-5.2 0 2.2 1 3.4 2.2 3.8C9.4 7.4 10.6 4.4 12 1z"/></svg>
+      <div>
+        <div class="num">${st.cur}</div>
+        <div class="unit">day streak</div>
+        <div class="msg">${msg}</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>${st.best}</b><span>Longest streak</span></div>
+      <div class="stat"><b>${st.last30}</b><span>Days in last 30</span></div>
+      <div class="stat"><b>${st.total}</b><span>Total days</span></div>
+    </div>
+    <div class="months">${months.join('')}</div>
+    <div class="row" style="margin-top:14px"><button class="btn" onclick="state.streakMonths+=3;renderStreak()">Show earlier months</button></div>
+    <p style="color:var(--ink-soft);font-size:14px">Practiced on a day the app doesn't know about? Tap that day to mark it. Tap again to unmark (days with logged sessions can't be unmarked).</p>`;
+}
+async function toggleDay(k) {
+  if (state.streakBusy) return;
+  state.streakBusy = true;
+  try {
+    await loadAll();                                   // fresh row numbers before touching the log
+    const ents = logDays().get(k) || [];
+    if (!ents.length) {
+      await post(`${SHEETS}/${state.sheetId}/values/Log!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        { values: [[k, '', 'Marked manually', 'Manual', '', 'manual']] });
+      toast('Marked ' + k);
+    } else if (ents.some(e => e.source === 'practice')) {
+      toast("That day has logged practice sessions, so it can't be unmarked.");
+    } else {
+      const requests = ents.map(e => e.row).sort((a, b) => b - a).map(r => ({
+        deleteDimension: { range: { sheetId: state.tabIds.Log, dimension: 'ROWS', startIndex: r - 1, endIndex: r } },
+      }));
+      await post(`${SHEETS}/${state.sheetId}:batchUpdate`, { requests });
+      toast('Unmarked ' + k);
+    }
+    await loadAll();
+  } catch (e) { toast('Could not update: ' + e.message); }
+  state.streakBusy = false;
+  if (state.view === 'streak') renderStreak();
+}
+
 function renderFields() {
   if (!state.draft) state.draft = { fields: state.fields.map(f => ({ ...f })), settings: { ...state.settings }, genres: state.genres.join(', ') };
   const d = state.draft;
